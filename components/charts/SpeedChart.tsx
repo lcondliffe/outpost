@@ -15,6 +15,7 @@ import {
 import 'chartjs-adapter-date-fns';
 import { Line } from 'react-chartjs-2';
 import { SpeedtestResult } from '@/lib/api';
+import type { getContract } from '@/src/contract';
 
 ChartJS.register(
   CategoryScale,
@@ -31,12 +32,43 @@ ChartJS.register(
 interface SpeedChartProps {
   data: SpeedtestResult[];
   height?: number;
+  /** Normalised contract (see src/contract.js); omit or disabled = no reference lines. */
+  contract?: ReturnType<typeof getContract>;
 }
 
-export default function SpeedChart({ data, height = 250 }: SpeedChartProps) {
+export default function SpeedChart({ data, height = 250, contract }: SpeedChartProps) {
   const successfulTests = data
     .filter((t) => t.success)
     .sort((a, b) => a.timestamp - b.timestamp);
+
+  // Contracted speed as flat dashed reference lines spanning the data.
+  const first = successfulTests[0]?.timestamp;
+  const last = successfulTests[successfulTests.length - 1]?.timestamp;
+  const referenceLine = (label: string, mbps: number, color: string) => ({
+    label,
+    data: [
+      { x: first, y: mbps },
+      { x: last, y: mbps },
+    ],
+    borderColor: color,
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderDash: [6, 4],
+    pointRadius: 0,
+    pointHoverRadius: 0,
+    fill: false,
+  });
+  const referenceLines =
+    contract?.enabled && first !== undefined
+      ? [
+          ...(contract.downloadMbps > 0
+            ? [referenceLine('Contracted download', contract.downloadMbps, 'rgba(34, 197, 94, 0.7)')]
+            : []),
+          ...(contract.uploadMbps > 0
+            ? [referenceLine('Contracted upload', contract.uploadMbps, 'rgba(59, 130, 246, 0.7)')]
+            : []),
+        ]
+      : [];
 
   const chartData = {
     datasets: [
@@ -68,6 +100,7 @@ export default function SpeedChart({ data, height = 250 }: SpeedChartProps) {
         tension: 0.3,
         fill: true,
       },
+      ...referenceLines,
     ],
   };
 

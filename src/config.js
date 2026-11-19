@@ -67,6 +67,12 @@ const DEFAULT_CONFIG = {
     packetLossThresholdPercent: 0,
     degradedChecks: 5,
   },
+  // Contracted ISP speed (AGT-420). 0 = unset, which turns the feature off.
+  contract: {
+    downloadMbps: 0,
+    uploadMbps: 0,
+    thresholdPercent: 70,
+  },
   server: {
     port: 3000,
   },
@@ -123,6 +129,10 @@ const CONSTRAINTS = {
   degradation: Object.fromEntries(
     Object.entries(POLICY_RANGES).map(([key, { min, max }]) => [key, { min, max }])
   ),
+  contract: {
+    mbps: { min: 0, max: 100000 },
+    thresholdPercent: { min: 1, max: 100 },
+  },
   alerts: {
     cooldownMinutes: { min: 1, max: 1440 },
     speedtestConsecutive: { min: 1, max: 20 },
@@ -282,6 +292,19 @@ function validateConfig(config) {
     if (val !== undefined && !(val >= 0)) {
       errors.push(`Alert ${key} must be 0 (off) or a positive number`);
     }
+  }
+
+  for (const key of ['downloadMbps', 'uploadMbps']) {
+    const val = config.contract?.[key];
+    const r = CONSTRAINTS.contract.mbps;
+    if (val !== undefined && !(typeof val === 'number' && val >= r.min && val <= r.max)) {
+      errors.push(`Contract ${key} must be 0 (off) or a number up to ${r.max}`);
+    }
+  }
+  const pct = config.contract?.thresholdPercent;
+  const pr = CONSTRAINTS.contract.thresholdPercent;
+  if (pct !== undefined && !(typeof pct === 'number' && pct >= pr.min && pct <= pr.max)) {
+    errors.push(`Contract thresholdPercent must be between ${pr.min} and ${pr.max}`);
   }
 
   return errors;

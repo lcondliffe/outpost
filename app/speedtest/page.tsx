@@ -7,12 +7,14 @@ import ExportButtons from '@/components/ui/ExportButtons';
 import SpeedChart from '@/components/charts/SpeedChart';
 import SpeedtestLiveProgress from '@/components/dashboard/SpeedtestLiveProgress';
 import { useSpeedtestJob } from '@/lib/useSpeedtestJob';
+import { getContract, evaluateResult, summarizeRange } from '@/src/contract';
 import { api, getPeriodMs, SpeedtestResult, formatRelativeTime } from '@/lib/api';
 
 export default function SpeedtestPage() {
   const [timeRange, setTimeRange] = useState('7d');
   const [results, setResults] = useState<SpeedtestResult[]>([]);
   const [loading, setLoading] = useState(true);
+  const [contract, setContract] = useState(() => getContract(null));
 
   const fetchData = useCallback(async () => {
     const now = Date.now();
@@ -23,6 +25,10 @@ export default function SpeedtestPage() {
   }, [timeRange]);
 
   const { job, isRunning, start: handleRunTest } = useSpeedtestJob(fetchData);
+
+  useEffect(() => {
+    api.getConfig().then((d) => setContract(getContract(d.config))).catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchData();
@@ -43,6 +49,8 @@ export default function SpeedtestPage() {
   const minDownload = successfulTests.length
     ? Math.min(...successfulTests.map((r) => r.download_mbps || 0))
     : 0;
+
+  const rangeSummary = summarizeRange(results, contract);
 
   return (
     <div className="space-y-6">
@@ -106,8 +114,21 @@ export default function SpeedtestPage() {
         </Card>
       </div>
 
+      {contract.enabled && rangeSummary.text && (
+        <div
+          data-testid="contract-summary"
+          className={`px-4 py-3 rounded text-sm border ${
+            rangeSummary.below > 0
+              ? 'bg-yellow-900/30 border-yellow-800 text-yellow-200'
+              : 'bg-gray-900 border-gray-800 text-gray-300'
+          }`}
+        >
+          {rangeSummary.text} (under {contract.thresholdPercent}% of contracted speed)
+        </div>
+      )}
+
       <Card title="Speed Over Time">
-        <SpeedChart data={results} height={300} />
+        <SpeedChart data={results} height={300} contract={contract} />
       </Card>
 
       <Card title="Test History">
@@ -162,6 +183,14 @@ export default function SpeedtestPage() {
                       ) : (
                         <span className="text-red-400" title={r.error || undefined}>
                           Failed
+                        </span>
+                      )}
+                      {evaluateResult(r, contract).below && (
+                        <span
+                          className="ml-2 px-2 py-0.5 rounded text-xs bg-yellow-900/40 border border-yellow-800 text-yellow-200"
+                          title={`Below ${contract.thresholdPercent}% of contracted speed`}
+                        >
+                          Below contract
                         </span>
                       )}
                     </td>

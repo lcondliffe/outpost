@@ -75,6 +75,8 @@ Note: Bridge network mode may slightly affect latency measurements.
 - `OUTPOST_DEGRADATION_WINDOW_MINUTES`: WAN degradation window in minutes (default: 30)
 - `OUTPOST_DEGRADATION_LOSS_PERCENT`: Window packet loss above which a target counts as degraded (default: 5; decimals allowed)
 - `OUTPOST_DEGRADATION_MIN_TARGETS`: How many covered targets must each exceed the loss threshold (default: 2)
+- `OUTPOST_AUTH_TOKEN`: Shared secret that turns on authentication (default: unset = auth off). See [Authentication](#authentication)
+- `OUTPOST_AUTH_MODE`: `writes` (default once enabled) or `all`
 
 ### Configuration File
 
@@ -164,6 +166,30 @@ The state is advanced once per ping run by the scheduler; reading
 The defaults mirror a homelab Prometheus rule: over 5% loss over 30 minutes on
 two independent public targets. This status is not alerted on. The existing
 `alerts.packetLossThresholdPercent` notification is a separate, per-check rule.
+## Authentication
+
+Authentication is **off by default**, so existing LAN deployments keep working. Set `OUTPOST_AUTH_TOKEN` to enable it. An unset, empty or whitespace-only value means off.
+
+- `OUTPOST_AUTH_MODE=writes` (default once enabled): pages and `GET` APIs stay open; every state-changing request (`PATCH /api/config`, `POST /api/config/reset`, `POST /api/speedtest/run`, `POST /api/alerts/test`, any non-GET/HEAD/OPTIONS method) needs the token.
+- `OUTPOST_AUTH_MODE=all`: every page and API request needs the token. `GET /api/health` stays open for container health checks.
+
+Send the token as `Authorization: Bearer <token>`, or as the password of HTTP Basic auth (any username), which makes browsers show a login prompt. Failures return a bare `401`. Comparison is constant-time and the token is never logged. Use a long random value, and keep it in an env file or secret rather than in the compose file.
+
+```bash
+curl -X POST -H "Authorization: Bearer $OUTPOST_AUTH_TOKEN" http://localhost:3000/api/speedtest/run
+```
+
+### Behind a reverse proxy
+
+The token is sent in clear text unless the connection is encrypted, so on anything beyond a trusted LAN terminate TLS in a reverse proxy (Caddy, nginx, Traefik) and only publish the proxy's port. The built-in token is a simple gate, not user management. If you need SSO or per-user access, do that at the proxy (e.g. forward-auth / OAuth2 Proxy / Authelia) and leave `OUTPOST_AUTH_TOKEN` unset, or keep both for defence in depth. The proxy must pass the `Authorization` header through unchanged, and if it does its own basic auth it must not overwrite that header. Outpost binds `0.0.0.0` inside the container, so bind the published port to loopback (`127.0.0.1:3000:3000`) when a proxy on the same host fronts it.
+
+Caddy example:
+
+```
+outpost.example.com {
+    reverse_proxy 127.0.0.1:3000
+}
+```
 
 ## Web Interface
 

@@ -54,13 +54,7 @@ docker run -d \
 
 ### Bridge Network Mode
 
-If you prefer not to use host network mode, use the bridge configuration:
-
-```bash
-docker compose -f docker-compose.bridge.yml up -d
-```
-
-Note: Bridge network mode may slightly affect latency measurements.
+`docker-compose.yml` runs in bridge network mode, which may slightly affect latency measurements. Use `--network host` as in the `docker run` example above if that matters.
 
 ## Configuration
 

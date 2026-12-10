@@ -56,7 +56,6 @@ outpost/
 ├── server.js               # Application entry point (HTTP server + scheduler)
 ├── Dockerfile              # Multi-stage production Docker build
 ├── docker-compose.yml      # Docker Compose deployment config
-├── docker-compose.bridge.yml  # Alternative bridge network config
 ├── .github/workflows/ci.yml   # CI/CD pipeline
 ├── GitVersion.yml          # Semantic versioning config
 ├── next.config.js          # Next.js config (standalone output)

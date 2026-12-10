@@ -382,19 +382,20 @@ function resetConfig() {
   return applyEnvOverrides(DEFAULT_CONFIG);
 }
 
-// Export singleton config instance
-let configInstance = null;
+// On globalThis so a reload from an API route's bundled copy also reaches the
+// copy server.js loaded; otherwise that copy keeps serving the boot-time config (AGT-726).
+const cache = globalThis.__outpostConfigCache ??= { instance: null };
 
 function getConfig() {
-  if (!configInstance) {
-    configInstance = loadConfig();
+  if (!cache.instance) {
+    cache.instance = loadConfig();
   }
-  return configInstance;
+  return cache.instance;
 }
 
 function reloadConfig() {
-  configInstance = loadConfig();
-  return configInstance;
+  cache.instance = loadConfig();
+  return cache.instance;
 }
 
 module.exports = {

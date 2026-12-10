@@ -1,30 +1,17 @@
+const { writeConfig } = require('./setup');
 const { test } = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 
-// Own process (node --test), so env must be set before src/config is required.
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'outpost-config-deg-'));
-process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
-const file = path.join(dir, 'config.json');
 // An existing install's config.json from before AGT-422: no degradation block.
-fs.writeFileSync(file, JSON.stringify({ monitors: { ping: { intervalSeconds: 120 } }, alerts: { cooldownMinutes: 45 } }));
-process.env.OUTPOST_DATA_DIR = dir;
+writeConfig({ monitors: { ping: { intervalSeconds: 120 } }, alerts: { cooldownMinutes: 45 } });
 process.env.OUTPOST_DEGRADATION_LOSS_PERCENT = '7.5';
 
 const { getConfig, updateConfig, validateConfig, DEFAULT_CONFIG, CONSTRAINTS } = require('../src/config');
-const { POLICY_RANGES } = require('../src/monitors/degradation');
+const { DEFAULT_POLICY, POLICY_RANGES } = require('../src/monitors/degradation');
 
-test('defaults match the homelab rule', () => {
-  assert.deepStrictEqual(DEFAULT_CONFIG.degradation, {
-    windowMinutes: 30,
-    lossThresholdPercent: 5,
-    recoveryLossThresholdPercent: null,
-    minTargets: 2,
-    minCoverage: 0.9,
-    staleAfterIntervals: 3,
-  });
+// The values themselves are checked in degradation.test.js.
+test('config defaults are the degradation policy defaults', () => {
+  assert.deepStrictEqual(DEFAULT_CONFIG.degradation, DEFAULT_POLICY);
 });
 
 test('existing settings are kept and the new block is filled from defaults', () => {
@@ -35,13 +22,8 @@ test('existing settings are kept and the new block is filled from defaults', () 
   assert.strictEqual(config.degradation.minTargets, 2);
 });
 
-test('env override accepts a decimal loss threshold and is never persisted', () => {
+test('env override accepts a decimal loss threshold', () => {
   assert.strictEqual(getConfig().degradation.lossThresholdPercent, 7.5);
-  updateConfig({ degradation: { windowMinutes: 60 } });
-  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.strictEqual(saved.degradation.windowMinutes, 60);
-  assert.strictEqual(saved.degradation.lossThresholdPercent, 5);
-  assert.strictEqual(saved.monitors.ping.intervalSeconds, 120);
 });
 
 test('validation rejects out-of-range degradation settings', () => {

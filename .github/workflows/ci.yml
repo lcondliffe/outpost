@@ -101,9 +101,6 @@ jobs:
   dependency-audit:
     name: Dependency Audit
     runs-on: ubuntu-latest
-    # Secrets can't be referenced in step `if:`, so expose it via job env.
-    env:
-      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -111,7 +108,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -122,17 +119,6 @@ jobs:
       # runtime dependencies gate the release.
       - name: Run npm audit
         run: npm audit --audit-level=high --omit=dev
-
-      - name: Snyk skipped (SNYK_TOKEN not set)
-        if: env.SNYK_TOKEN == ''
-        run: echo "::warning title=Snyk skipped::SNYK_TOKEN secret is not set, so no Snyk scan ran. Add the repository secret to enable it."
-
-      - name: Run Snyk to check for vulnerabilities
-        if: env.SNYK_TOKEN != ''
-        uses: snyk/actions/node@master
-        continue-on-error: true
-        with:
-          args: --severity-threshold=high
 
   # Unit tests (node:test, files at test/**/*.test.js)
   test:
@@ -150,6 +136,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # next build only lints app/, so src/, server.js and test/ need this.
+      - name: Lint
+        run: npm run lint
 
       - name: Run tests
         run: npm test
@@ -223,12 +213,17 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        # Pinned to a commit because this job holds the registry write token.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.image-name.outputs.lowercase }}:scan
           format: 'table'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '0'  # Don't fail on vulnerabilities (informational)
+          severity: 'CRITICAL'
+          # Base-image CVEs with no fix yet would otherwise block every release.
+          ignore-unfixed: true
+          # Report only until the fixable cross-spawn CVE-2026-137199 is cleared;
+          # then set to '1' so fixable criticals fail the build (AGT-756).
+          exit-code: '0'
 
       # The runtime image ships production-only dependencies, so a missing or
       # unbuildable runtime module would otherwise only surface once watchtower

@@ -10,7 +10,7 @@ services:
       - OUTPOST_PORT=3000
       - OUTPOST_RETENTION_DAYS=90
     cap_add:
-      - NET_RAW
+      - NET_RAW  # Required for ICMP ping
     restart: unless-stopped
 
 volumes:

@@ -65,8 +65,13 @@ function checkOutageConditions(pingResults, dnsResults) {
 
   // Check if we should end an outage
   if (activeOutage) {
-    const shouldEndOutage =
-      state.consecutivePingSuccesses >= pingSuccessesForRecovery && state.lastDnsSuccess;
+    // A disabled monitor never reports, so it must not hold an outage open.
+    // Checked against config rather than an empty result list, which also
+    // happens briefly after a scheduler restart while a monitor is enabled.
+    const pingRecovered = !config.monitors.ping.enabled ||
+      state.consecutivePingSuccesses >= pingSuccessesForRecovery;
+    const dnsRecovered = !config.monitors.dns.enabled || state.lastDnsSuccess;
+    const shouldEndOutage = pingRecovered && dnsRecovered;
 
     if (shouldEndOutage) {
       const endTime = Date.now();

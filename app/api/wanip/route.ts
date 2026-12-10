@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import db from '@/src/storage/database';
+import { parseLimit } from '@/src/api-params';
 import { getConfig } from '@/src/config';
 
 export async function GET(request: NextRequest) {
-  const limit = parseInt(request.nextUrl.searchParams.get('limit') || '50', 10);
+  const parsedLimit = parseLimit(request.nextUrl.searchParams, { fallback: 50, max: 500 });
+  if (parsedLimit.error !== undefined) {
+    return NextResponse.json({ error: parsedLimit.error }, { status: 400 });
+  }
+  const { limit } = parsedLimit;
 
   try {
     return NextResponse.json({

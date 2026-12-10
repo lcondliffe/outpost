@@ -21,9 +21,6 @@ module.exports = {
           950: '#09090b',
         },
       },
-      animation: {
-        'ping-slow': 'ping 3s cubic-bezier(0, 0, 0.2, 1) infinite',
-      },
     },
   },
   plugins: [],

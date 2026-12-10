@@ -52,4 +52,4 @@ function* exportChunks(type, format, start, end) {
   }
 }
 
-module.exports = { QUERIES, FORMATS, csvField, csvRow, exportChunks };
+module.exports = { QUERIES, FORMATS, csvRow, exportChunks };

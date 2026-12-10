@@ -11,7 +11,7 @@ const state = globalThis.__outpostAlertState ??= {
   degradedPings: 0,
 };
 
-// ponytail: in-memory queue, lost on process restart; persist to SQLite if that matters
+// Alerts queue in memory only, so anything still queued is lost on restart.
 const MAX_QUEUE = 100;
 const SEND_TIMEOUT_MS = 10000;
 
@@ -190,13 +190,10 @@ async function sendTest() {
 }
 
 module.exports = {
-  notify,
-  flushQueue,
   onOutageStarted,
   onOutageEnded,
   onSpeedtest,
   onPingResults,
   sendTest,
-  formatDuration,
   _state: state,
 };

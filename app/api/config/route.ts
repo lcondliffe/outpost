@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getConfig, updateConfig, redactConfig, CONSTRAINTS } from '@/src/config';
+import { getConfig, updateConfig, redactConfig } from '@/src/config';
 import { restartScheduler } from '@/src/scheduler';
 
 export async function GET() {
   try {
     return NextResponse.json({
       config: redactConfig(getConfig()),
-      constraints: CONSTRAINTS,
     });
   } catch (error) {
     console.error('Error fetching config:', error);

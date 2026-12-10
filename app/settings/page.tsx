@@ -495,6 +495,38 @@ export default function SettingsPage() {
         </div>
       </Card>
 
+      <Card title="Contracted Speed">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-500">
+            What your ISP promises. Leave both at 0 to turn this off; results below the threshold are flagged on the Speedtest page.
+          </p>
+          <NumberField
+            label="Contracted download (0 = off)"
+            value={config.contract.downloadMbps}
+            min={0}
+            max={100000}
+            unit="Mbps"
+            onChange={(v) => update((c) => { c.contract.downloadMbps = v; })}
+          />
+          <NumberField
+            label="Contracted upload (0 = off)"
+            value={config.contract.uploadMbps}
+            min={0}
+            max={100000}
+            unit="Mbps"
+            onChange={(v) => update((c) => { c.contract.uploadMbps = v; })}
+          />
+          <NumberField
+            label="Flag results below"
+            value={config.contract.thresholdPercent}
+            min={1}
+            max={100}
+            unit="% of contracted"
+            onChange={(v) => update((c) => { c.contract.thresholdPercent = v; })}
+          />
+        </div>
+      </Card>
+
       <Card title="Outage Detection">
         <div className="space-y-4">
           <NumberField

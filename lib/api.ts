@@ -224,6 +224,11 @@ export interface Config {
     packetLossThresholdPercent: number;
     degradedChecks: number;
   };
+  contract: {
+    downloadMbps: number;
+    uploadMbps: number;
+    thresholdPercent: number;
+  };
   server: {
     port: number;
   };

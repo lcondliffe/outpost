@@ -15,13 +15,17 @@ const state = globalThis.__outpostOutageState ??= {
 function checkOutageConditions(pingResults, dnsResults) {
   const config = getConfig();
   const { pingFailuresForOutage, pingSuccessesForRecovery } = config.outageDetection;
+  // The scheduler keeps a disabled monitor's last results, so ignore them:
+  // stale failures must neither start an outage nor hold one open.
+  const pingEnabled = config.monitors.ping.enabled;
+  const dnsEnabled = config.monitors.dns.enabled;
 
   // Check if all pings failed
-  const allPingsFailed = pingResults.length > 0 && pingResults.every((r) => !r.success);
-  const anyPingSucceeded = pingResults.some((r) => r.success);
+  const allPingsFailed = pingEnabled && pingResults.length > 0 && pingResults.every((r) => !r.success);
+  const anyPingSucceeded = pingEnabled && pingResults.some((r) => r.success);
 
   // Check DNS status
-  const allDnsFailed = dnsResults.length > 0 && dnsResults.every((r) => !r.success);
+  const allDnsFailed = dnsEnabled && dnsResults.length > 0 && dnsResults.every((r) => !r.success);
   const anyDnsSucceeded = dnsResults.some((r) => r.success);
 
   // Update consecutive counters
@@ -65,12 +69,11 @@ function checkOutageConditions(pingResults, dnsResults) {
 
   // Check if we should end an outage
   if (activeOutage) {
-    // A disabled monitor never reports, so it must not hold an outage open.
     // Checked against config rather than an empty result list, which also
     // happens briefly after a scheduler restart while a monitor is enabled.
-    const pingRecovered = !config.monitors.ping.enabled ||
+    const pingRecovered = !pingEnabled ||
       state.consecutivePingSuccesses >= pingSuccessesForRecovery;
-    const dnsRecovered = !config.monitors.dns.enabled || state.lastDnsSuccess;
+    const dnsRecovered = !dnsEnabled || state.lastDnsSuccess;
     const shouldEndOutage = pingRecovered && dnsRecovered;
 
     if (shouldEndOutage) {

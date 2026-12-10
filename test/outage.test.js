@@ -89,3 +89,16 @@ test('an enabled ping monitor with no results yet still blocks recovery', () => 
   checkOutageConditions(ok, ok);
   assert.strictEqual(checkOutageConditions(ok, ok).action, 'ended');
 });
+
+test('stale failures from a disabled monitor neither start nor reopen an outage', () => {
+  disableMonitor('dns');
+  assert.strictEqual(checkOutageConditions(ok, fail).action, 'none');
+  assert.strictEqual(getOutageStatus().inOutage, false);
+
+  updateConfig({ monitors: { dns: { enabled: true }, ping: { enabled: false } } });
+  reloadConfig();
+  for (let i = 0; i < 5; i++) {
+    assert.strictEqual(checkOutageConditions(fail, ok).action, 'none');
+  }
+  assert.strictEqual(getOutageStatus().consecutivePingFailures, 0);
+});

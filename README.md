@@ -39,6 +39,10 @@ docker run -d --name outpost --network host --cap-add NET_RAW \
   -v outpost_data:/data -e OUTPOST_PORT=3000 outpost
 ```
 
+Compose prefixes its volume with the project name (for example
+`outpost_outpost_data`). To keep the data when switching from Compose, find the
+volume with `docker volume ls` and mount that one at `/data` instead.
+
 ## Configuration
 
 Settings live in `/data/config.json`, created with defaults on first start and

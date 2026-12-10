@@ -1,7 +1,7 @@
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { POLICY_RANGES } = require('./monitors/degradation');
+const { DEFAULT_POLICY, POLICY_RANGES } = require('./monitors/degradation');
 
 const DATA_DIR = process.env.OUTPOST_DATA_DIR || './data';
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
@@ -35,8 +35,8 @@ const DEFAULT_CONFIG = {
     },
     // Off by default: writes your public IP to disk.
     wanIp: {
-      enabled: process.env.OUTPOST_WAN_IP_ENABLED === 'true',
-      intervalSeconds: parseInt(process.env.OUTPOST_WAN_IP_INTERVAL, 10) || 300,
+      enabled: false,
+      intervalSeconds: 300,
     },
   },
   outageDetection: {
@@ -46,14 +46,7 @@ const DEFAULT_CONFIG = {
   // Partial WAN degradation from stored ping packet counts (AGT-422). Read-only
   // over existing ping checks: no extra probes. Defaults match the homelab
   // HomeWANPacketLoss rule: over 5% loss over 30 minutes on 2 targets.
-  degradation: {
-    windowMinutes: 30,
-    lossThresholdPercent: 5,
-    recoveryLossThresholdPercent: null,
-    minTargets: 2,
-    minCoverage: 0.9,
-    staleAfterIntervals: 3,
-  },
+  degradation: { ...DEFAULT_POLICY },
   retention: {
     days: 90,
   },
@@ -75,9 +68,14 @@ const DEFAULT_CONFIG = {
   },
 };
 
+// Unset or empty means "no override"; any other value but 'true' turns it off.
+const parseBool = (v) => (v === undefined || v === '' ? NaN : v === 'true');
+
 // Env vars always win over config.json (applied on every load, never persisted).
 // Integer unless a parser is given.
 const ENV_OVERRIDES = [
+  ['OUTPOST_WAN_IP_ENABLED', ['monitors', 'wanIp', 'enabled'], parseBool],
+  ['OUTPOST_WAN_IP_INTERVAL', ['monitors', 'wanIp', 'intervalSeconds']],
   ['OUTPOST_PING_INTERVAL', ['monitors', 'ping', 'intervalSeconds']],
   ['OUTPOST_SPEEDTEST_INTERVAL', ['monitors', 'speedtest', 'intervalHours']],
   ['OUTPOST_DNS_INTERVAL', ['monitors', 'dns', 'intervalSeconds']],
@@ -87,12 +85,32 @@ const ENV_OVERRIDES = [
   ['OUTPOST_DEGRADATION_MIN_TARGETS', ['degradation', 'minTargets']],
 ];
 
-function applyEnvOverrides(config) {
-  let result = config;
+function activeEnvOverrides() {
+  const active = [];
   for (const [name, keys, parse = (v) => parseInt(v, 10)] of ENV_OVERRIDES) {
     const val = parse(process.env[name]);
-    if (Number.isNaN(val)) continue;
+    if (!Number.isNaN(val)) active.push([keys, val]);
+  }
+  return active;
+}
+
+function applyEnvOverrides(config) {
+  let result = config;
+  for (const [keys, val] of activeEnvOverrides()) {
     result = deepMerge(result, keys.reduceRight((acc, key) => ({ [key]: acc }), val));
+  }
+  return result;
+}
+
+// The settings page sends back the whole config it was given, env overrides
+// included. Dropping those values keeps them out of config.json, so removing
+// the env var later restores the saved setting.
+function withoutEnvOverrides(partialConfig) {
+  const result = structuredClone(partialConfig);
+  for (const [keys, val] of activeEnvOverrides()) {
+    const parent = keys.slice(0, -1).reduce((obj, key) => obj?.[key], result);
+    const leaf = keys[keys.length - 1];
+    if (parent && parent[leaf] === val) delete parent[leaf];
   }
   return result;
 }
@@ -157,6 +175,12 @@ function isHostOrIp(value) {
   return typeof value === 'string' && (net.isIP(value) !== 0 || HOSTNAME_RE.test(value));
 }
 
+function checkBool(errors, val, label) {
+  if (val !== undefined && typeof val !== 'boolean') {
+    errors.push(`${label} must be true or false`);
+  }
+}
+
 function checkInt(errors, val, range, label) {
   if (val === undefined) return;
   if (!Number.isInteger(val) || val < range.min || val > range.max) {
@@ -170,6 +194,20 @@ function validateConfig(config) {
   const dns = config.monitors?.dns;
   const speedtest = config.monitors?.speedtest;
 
+  for (const name of ['ping', 'speedtest', 'dns', 'wanIp']) {
+    checkBool(errors, config.monitors?.[name]?.enabled, `Monitor ${name} enabled`);
+  }
+  checkInt(errors, ping?.intervalSeconds, CONSTRAINTS.ping.intervalSeconds, 'Ping interval (seconds)');
+  if (ping?.targets?.length > CONSTRAINTS.ping.maxTargets) {
+    errors.push(`Maximum ${CONSTRAINTS.ping.maxTargets} ping targets allowed`);
+  }
+  checkInt(errors, ping?.packetCount, CONSTRAINTS.ping.packetCount, 'Ping packet count');
+  checkInt(errors, speedtest?.intervalHours, CONSTRAINTS.speedtest.intervalHours, 'Speedtest interval (hours)');
+  checkInt(errors, dns?.intervalSeconds, CONSTRAINTS.dns.intervalSeconds, 'DNS interval (seconds)');
+  if (dns?.servers?.length > CONSTRAINTS.dns.maxServers) {
+    errors.push(`Maximum ${CONSTRAINTS.dns.maxServers} DNS servers allowed`);
+  }
+  checkInt(errors, config.retention?.days, CONSTRAINTS.retention.days, 'Retention (days)');
   checkInt(errors, ping?.timeout, CONSTRAINTS.ping.timeout, 'Ping timeout (ms)');
   checkInt(errors, dns?.timeout, CONSTRAINTS.dns.timeout, 'DNS timeout (ms)');
   checkInt(errors, config.outageDetection?.pingFailuresForOutage,
@@ -197,56 +235,6 @@ function validateConfig(config) {
   }
   if (speedtest?.serverId != null && !/^\d{1,10}$/.test(String(speedtest.serverId))) {
     errors.push('Speedtest server ID must be numeric');
-  }
-
-  // Validate ping interval
-  if (config.monitors?.ping?.intervalSeconds !== undefined) {
-    const val = config.monitors.ping.intervalSeconds;
-    if (val < CONSTRAINTS.ping.intervalSeconds.min || val > CONSTRAINTS.ping.intervalSeconds.max) {
-      errors.push(`Ping interval must be between ${CONSTRAINTS.ping.intervalSeconds.min} and ${CONSTRAINTS.ping.intervalSeconds.max} seconds`);
-    }
-  }
-
-  // Validate ping targets count
-  if (config.monitors?.ping?.targets?.length > CONSTRAINTS.ping.maxTargets) {
-    errors.push(`Maximum ${CONSTRAINTS.ping.maxTargets} ping targets allowed`);
-  }
-
-  // Validate ping packet count
-  if (config.monitors?.ping?.packetCount !== undefined) {
-    const val = config.monitors.ping.packetCount;
-    if (val < CONSTRAINTS.ping.packetCount.min || val > CONSTRAINTS.ping.packetCount.max) {
-      errors.push(`Ping packet count must be between ${CONSTRAINTS.ping.packetCount.min} and ${CONSTRAINTS.ping.packetCount.max}`);
-    }
-  }
-
-  // Validate speedtest interval
-  if (config.monitors?.speedtest?.intervalHours !== undefined) {
-    const val = config.monitors.speedtest.intervalHours;
-    if (val < CONSTRAINTS.speedtest.intervalHours.min || val > CONSTRAINTS.speedtest.intervalHours.max) {
-      errors.push(`Speedtest interval must be between ${CONSTRAINTS.speedtest.intervalHours.min} and ${CONSTRAINTS.speedtest.intervalHours.max} hours`);
-    }
-  }
-
-  // Validate DNS interval
-  if (config.monitors?.dns?.intervalSeconds !== undefined) {
-    const val = config.monitors.dns.intervalSeconds;
-    if (val < CONSTRAINTS.dns.intervalSeconds.min || val > CONSTRAINTS.dns.intervalSeconds.max) {
-      errors.push(`DNS interval must be between ${CONSTRAINTS.dns.intervalSeconds.min} and ${CONSTRAINTS.dns.intervalSeconds.max} seconds`);
-    }
-  }
-
-  // Validate DNS servers count
-  if (config.monitors?.dns?.servers?.length > CONSTRAINTS.dns.maxServers) {
-    errors.push(`Maximum ${CONSTRAINTS.dns.maxServers} DNS servers allowed`);
-  }
-
-  // Validate retention
-  if (config.retention?.days !== undefined) {
-    const val = config.retention.days;
-    if (val < CONSTRAINTS.retention.days.min || val > CONSTRAINTS.retention.days.max) {
-      errors.push(`Retention must be between ${CONSTRAINTS.retention.days.min} and ${CONSTRAINTS.retention.days.max} days`);
-    }
   }
 
   const deg = config.degradation;
@@ -277,15 +265,12 @@ function validateConfig(config) {
   }
 
   for (const [key, range] of Object.entries(CONSTRAINTS.alerts)) {
-    const val = config.alerts?.[key];
-    if (val !== undefined && !(val >= range.min && val <= range.max)) {
-      errors.push(`Alert ${key} must be between ${range.min} and ${range.max}`);
-    }
+    checkInt(errors, config.alerts?.[key], range, `Alert ${key}`);
   }
 
   for (const key of ['speedtestFloorMbps', 'latencyThresholdMs', 'packetLossThresholdPercent']) {
     const val = config.alerts?.[key];
-    if (val !== undefined && !(val >= 0)) {
+    if (val !== undefined && !(typeof val === 'number' && val >= 0)) {
       errors.push(`Alert ${key} must be 0 (off) or a positive number`);
     }
   }
@@ -362,7 +347,7 @@ function updateConfig(partialConfig) {
       if (partialConfig.alerts[key] === SECRET_MASK) delete partialConfig.alerts[key];
     }
   }
-  const newConfig = deepMerge(currentConfig, partialConfig);
+  const newConfig = deepMerge(currentConfig, withoutEnvOverrides(partialConfig));
 
   const errors = validateConfig(newConfig);
   if (errors.length > 0) {

@@ -9,7 +9,10 @@ const db = require('./storage/database');
 const alerts = require('./alerts');
 const { getConfig, reloadConfig } = require('./config');
 
-let scheduledTasks = [];
+// On globalThis because the Next.js API routes bundle their own copy of this
+// module (see src/monitors/outage.js). A module-local list would leave a
+// restart from a route unable to stop the tasks server.js started (AGT-726).
+const scheduler = globalThis.__outpostSchedulerState ??= { tasks: [] };
 let lastPingResults = [];
 let lastDnsResults = [];
 
@@ -97,10 +100,10 @@ async function runRetention() {
 }
 
 function stopAllTasks() {
-  for (const task of scheduledTasks) {
+  for (const task of scheduler.tasks) {
     task.stop();
   }
-  scheduledTasks = [];
+  scheduler.tasks = [];
 }
 
 function startScheduler() {
@@ -114,7 +117,7 @@ function startScheduler() {
 
   // Schedule ping monitor
   if (config.monitors.ping.enabled) {
-    scheduledTasks.push(every(config.monitors.ping.intervalSeconds * 1000, runPingAndCheckOutage));
+    scheduler.tasks.push(every(config.monitors.ping.intervalSeconds * 1000, runPingAndCheckOutage));
 
     // Run immediately on start
     runPingAndCheckOutage();
@@ -122,7 +125,7 @@ function startScheduler() {
 
   // Schedule DNS monitor
   if (config.monitors.dns.enabled) {
-    scheduledTasks.push(every(config.monitors.dns.intervalSeconds * 1000, runDnsAndCheckOutage));
+    scheduler.tasks.push(every(config.monitors.dns.intervalSeconds * 1000, runDnsAndCheckOutage));
 
     // Run immediately on start
     runDnsAndCheckOutage();
@@ -131,7 +134,7 @@ function startScheduler() {
   // Schedule speedtest
   if (config.monitors.speedtest.enabled) {
     console.log(`  - Speedtest offset: ${speedtestMinuteOffset}m past the hour`);
-    scheduledTasks.push(every(
+    scheduler.tasks.push(every(
       config.monitors.speedtest.intervalHours * 3600 * 1000,
       runSpeedtest,
       msUntilMinute(speedtestMinuteOffset),
@@ -143,13 +146,13 @@ function startScheduler() {
 
   // Schedule WAN IP tracking (opt-in; older config files lack this block)
   if (config.monitors.wanIp?.enabled) {
-    scheduledTasks.push(every(config.monitors.wanIp.intervalSeconds * 1000, runWanIp));
+    scheduler.tasks.push(every(config.monitors.wanIp.intervalSeconds * 1000, runWanIp));
     runWanIp();
   }
 
   // Schedule daily retention cleanup at 3:00 AM
   const retentionTask = cron.schedule('0 3 * * *', runRetention);
-  scheduledTasks.push(retentionTask);
+  scheduler.tasks.push(retentionTask);
 
   console.log('Scheduler started');
 }

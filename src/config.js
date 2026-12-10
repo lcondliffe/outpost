@@ -73,9 +73,6 @@ const DEFAULT_CONFIG = {
     uploadMbps: 0,
     thresholdPercent: 70,
   },
-  server: {
-    port: 3000,
-  },
 };
 
 // Env vars always win over config.json (applied on every load, never persisted).
@@ -85,7 +82,6 @@ const ENV_OVERRIDES = [
   ['OUTPOST_SPEEDTEST_INTERVAL', ['monitors', 'speedtest', 'intervalHours']],
   ['OUTPOST_DNS_INTERVAL', ['monitors', 'dns', 'intervalSeconds']],
   ['OUTPOST_RETENTION_DAYS', ['retention', 'days']],
-  ['OUTPOST_PORT', ['server', 'port']],
   ['OUTPOST_DEGRADATION_WINDOW_MINUTES', ['degradation', 'windowMinutes']],
   ['OUTPOST_DEGRADATION_LOSS_PERCENT', ['degradation', 'lossThresholdPercent'], parseFloat],
   ['OUTPOST_DEGRADATION_MIN_TARGETS', ['degradation', 'minTargets']],

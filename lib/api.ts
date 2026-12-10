@@ -229,9 +229,6 @@ export interface Config {
     uploadMbps: number;
     thresholdPercent: number;
   };
-  server: {
-    port: number;
-  };
 }
 
 export const api = {

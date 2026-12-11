@@ -5,10 +5,11 @@ const next = require('next');
 // Import monitoring scheduler
 const { startScheduler, stopAllTasks } = require('./src/scheduler');
 const db = require('./src/storage/database');
+const { resolvePort } = require('./src/port');
 
 const dev = process.env.NODE_ENV !== 'production';
 const hostname = '0.0.0.0';
-const port = parseInt(process.env.PORT || process.env.OUTPOST_PORT || '3000', 10);
+const port = resolvePort();
 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();

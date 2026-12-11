@@ -1,124 +1,94 @@
-# Outpost - Home Network Health Monitor
+# Outpost
 
-A Docker-based network health monitoring solution that tracks internet connectivity, speed, latency, and DNS health through an intuitive web dashboard.
+A self-hosted home network health monitor. One container pings a set of
+targets, runs scheduled speedtests, checks DNS resolution, records outages and
+shows it all on a web dashboard, with data in a single SQLite file.
 
 ## Features
 
-- **Latency Monitoring**: ICMP ping to configurable targets (Google DNS, Cloudflare DNS, custom hosts)
-- **Speedtest Monitoring**: Periodic download/upload speed measurements
-- **DNS Health**: Query resolution time and failure detection
-- **Outage Tracking**: Automatic detection with precise start/end times
-- **Web Dashboard**: Clean, responsive interface with real-time charts
-- **Data Retention**: Configurable retention period (default: 90 days)
-- **SQLite Storage**: Single-file database, no external dependencies
-
-## Screenshot
+- **Latency**: ICMP ping to configurable targets, with packet loss per check
+- **Speed**: scheduled and manual speedtests (Ookla CLI, live progress), with an optional contracted speed to compare against
+- **DNS**: resolution time and failures per server and test domain
+- **Outages**: detected from consecutive ping failures or all DNS queries failing, with start, end and duration
+- **WAN degradation**: windowed packet-loss state (healthy, degraded, outage, insufficient) from the stored pings
+- **Alerts**: webhook (Discord/Slack compatible) and ntfy notifications for outages, slow speedtests and degraded pings
+- **WAN IP tracking** (opt-in): records public IP changes
+- **Export**: CSV or JSON for any table and time range
+- **Prometheus**: `/api/metrics`
+- **Retention**: old data deleted daily (default 90 days)
 
 ![Outpost Dashboard](docs/dashboard.png)
 
-## Quick Start
-
-### Using Docker Compose (Recommended)
+## Quick start
 
 ```bash
-# Clone or navigate to the repository
-cd outpost
-
-# Start the application
 docker compose up -d
-
-# View logs
 docker compose logs -f outpost
-
-# Stop the application
-docker compose down
 ```
 
-The application will be available at `http://localhost:3000`
+The dashboard is at `http://localhost:3000`. `docker-compose.yml` builds the
+image, maps port 3000, keeps data in the `outpost_data` volume and adds the
+`NET_RAW` capability that ICMP ping needs.
 
-### Using Docker Build
+The compose file uses bridge networking, which may slightly affect latency
+measurements. To use the host network instead:
 
 ```bash
-# Build the image
 docker build -t outpost .
-
-# Run the container
-docker run -d \
-  --name outpost \
-  --network host \
-  -v outpost_data:/data \
-  -e OUTPOST_PORT=3000 \
-  -e OUTPOST_RETENTION_DAYS=90 \
-  outpost
+docker run -d --name outpost --network host --cap-add NET_RAW \
+  -v outpost_data:/data -e OUTPOST_PORT=3000 outpost
 ```
 
-### Bridge Network Mode
-
-`docker-compose.yml` runs in bridge network mode, which may slightly affect latency measurements. Use `--network host` as in the `docker run` example above if that matters.
+Compose prefixes its volume with the project name (for example
+`outpost_outpost_data`). To keep the data when switching from Compose, find the
+volume with `docker volume ls` and mount that one at `/data` instead.
 
 ## Configuration
 
-### Environment Variables
+Settings live in `/data/config.json`, created with defaults on first start and
+edited from the Settings page or the API. Environment variables override the
+file on every load and are never written to it.
 
-- `OUTPOST_PORT`: Server port (default: 3000)
-- `OUTPOST_DATA_DIR`: Data directory path (default: /data)
-- `OUTPOST_PING_INTERVAL`: Ping interval in seconds (default: 60)
-- `OUTPOST_SPEEDTEST_INTERVAL`: Speedtest interval in hours (default: 1)
-- `OUTPOST_DNS_INTERVAL`: DNS check interval in seconds (default: 300)
-- `OUTPOST_RETENTION_DAYS`: Data retention period (default: 90)
-- `OUTPOST_DEGRADATION_WINDOW_MINUTES`: WAN degradation window in minutes (default: 30)
-- `OUTPOST_DEGRADATION_LOSS_PERCENT`: Window packet loss above which a target counts as degraded (default: 5; decimals allowed)
-- `OUTPOST_DEGRADATION_MIN_TARGETS`: How many covered targets must each exceed the loss threshold (default: 2)
-- `OUTPOST_AUTH_TOKEN`: Shared secret that turns on authentication (default: unset = auth off). See [Authentication](#authentication)
-- `OUTPOST_AUTH_MODE`: `writes` (default once enabled) or `all`
+### Environment variables
 
-### Configuration File
+| Variable | Default | Description |
+|---|---|---|
+| `OUTPOST_PORT` | `3000` | Server port. `PORT` is used only if this is unset or empty |
+| `OUTPOST_DATA_DIR` | `/data` in the image, `./data` otherwise | SQLite database and `config.json` |
+| `OUTPOST_PING_INTERVAL` | `60` | Ping interval, seconds (30–900) |
+| `OUTPOST_SPEEDTEST_INTERVAL` | `1` | Speedtest interval, hours (1–24) |
+| `OUTPOST_DNS_INTERVAL` | `300` | DNS check interval, seconds (60–1800) |
+| `OUTPOST_RETENTION_DAYS` | `90` | Data retention, days (7–365) |
+| `OUTPOST_WAN_IP_ENABLED` | unset (off) | `true` turns on public IP tracking, which writes your IP to disk |
+| `OUTPOST_WAN_IP_INTERVAL` | `300` | Public IP check interval, seconds |
+| `OUTPOST_DEGRADATION_WINDOW_MINUTES` | `30` | WAN degradation window, minutes (5–240) |
+| `OUTPOST_DEGRADATION_LOSS_PERCENT` | `5` | Window loss a target must exceed to count as degraded (decimals allowed) |
+| `OUTPOST_DEGRADATION_MIN_TARGETS` | `2` | Covered targets that must each exceed the loss threshold (1–10) |
+| `OUTPOST_AUTH_TOKEN` | unset (off) | Shared secret that turns on authentication. See [Authentication](#authentication) |
+| `OUTPOST_AUTH_MODE` | `writes` | `writes` or `all` |
 
-The application creates a configuration file at `/data/config.json` which can be modified through the web interface at `/settings` or manually.
+### Settings
 
-Not every setting is exposed in the web interface. `monitors.ping.packetCount` (ICMP packets per check, 1–10, default 3) and `monitors.ping.timeout` are file-only and require a restart to take effect.
+The Settings page covers ping (targets, interval, packet count, timeout),
+speedtest (interval, server), DNS (interval, test domains, timeout), contracted
+speed, outage detection thresholds, alerts and retention. Changes take effect
+without a restart. The DNS server list and WAN IP tracking are only set in
+`config.json` or by env var. Defaults are `DEFAULT_CONFIG` in
+[`src/config.js`](src/config.js); values saved through the API are validated
+against the ranges there.
 
-Default configuration:
-```json
-{
-  "monitors": {
-    "ping": {
-      "enabled": true,
-      "intervalSeconds": 60,
-      "targets": [
-        { "host": "8.8.8.8", "name": "Google DNS" },
-        { "host": "1.1.1.1", "name": "Cloudflare DNS" }
-      ],
-      "timeout": 5000,
-      "packetCount": 3
-    },
-    "speedtest": {
-      "enabled": true,
-      "intervalHours": 1
-    },
-    "dns": {
-      "enabled": true,
-      "intervalSeconds": 300,
-      "servers": [
-        { "address": "8.8.8.8", "name": "Google" },
-        { "address": "1.1.1.1", "name": "Cloudflare" }
-      ],
-      "testDomains": ["google.com", "cloudflare.com"]
-    }
-  },
-  "degradation": {
-    "windowMinutes": 30,
-    "lossThresholdPercent": 5,
-    "recoveryLossThresholdPercent": null,
-    "minTargets": 2,
-    "minCoverage": 0.9,
-    "staleAfterIntervals": 3
-  },
-  "retention": {
-    "days": 90
-  }
-}
-```
+### Alerts
+
+Set `alerts.webhookUrl` and/or `alerts.ntfyUrl` in Settings. Outpost sends:
+
+- outage started and outage resolved
+- slow speedtests: `speedtestConsecutive` results in a row below `speedtestFloorMbps`
+- degraded connection: `degradedChecks` pings in a row over `latencyThresholdMs` or `packetLossThresholdPercent`
+
+A threshold of 0 turns that alert off. Repeats are held back for
+`cooldownMinutes`, and alerts that fail to send are queued in memory and
+retried. The test button in Settings (`POST /api/alerts/test`) checks delivery
+to each sink. Webhook URLs are masked in API responses.
 
 ### WAN Degradation
 
@@ -160,6 +130,7 @@ The state is advanced once per ping run by the scheduler; reading
 The defaults mirror a homelab Prometheus rule: over 5% loss over 30 minutes on
 two independent public targets. This status is not alerted on. The existing
 `alerts.packetLossThresholdPercent` notification is a separate, per-check rule.
+
 ## Authentication
 
 Authentication is **off by default**, so existing LAN deployments keep working. Set `OUTPOST_AUTH_TOKEN` to enable it. An unset, empty or whitespace-only value means off.
@@ -185,176 +156,90 @@ outpost.example.com {
 }
 ```
 
-## Web Interface
+## API
 
-### Dashboard (`/`)
-- Current network status
-- Latest speedtest results
-- Real-time latency for all targets
-- DNS health indicators
-- Latency history chart
+All responses are JSON unless noted. Time-range endpoints take `start` and
+`end` as unix milliseconds (default: the last 24 hours) and return 400 for
+anything else. `limit` must be a positive whole number and is capped at 500.
 
-### Latency (`/latency`)
-- Detailed latency charts over time
-- Per-target statistics (success rate, avg/min/max latency, packet loss)
+| Endpoint | Description |
+|---|---|
+| `GET /api/ping?start&end&target&bucket` | Ping results, downsampled for long ranges (`bucket=0` for raw rows) |
+| `GET /api/ping/latest` | Latest ping per target |
+| `GET /api/dns?start&end&server&bucket` | DNS results |
+| `GET /api/dns/latest` | Latest DNS result per server |
+| `GET /api/speedtest?start&end` | Speedtest results |
+| `GET /api/speedtest/latest` | Latest speedtest |
+| `GET /api/speedtest/servers` | Nearby speedtest servers |
+| `POST /api/speedtest/run` | Start a manual speedtest; returns a job id |
+| `GET /api/speedtest/run/:id` | Job status and live progress |
+| `GET /api/outages?start&end&status&limit` | Outages overlapping the range; `status=active` or `resolved` |
+| `GET /api/outages/recent?limit` | Most recent outages (default 10) |
+| `GET /api/stats?period` | Aggregates for `24h`, `7d`, `30d` or `90d` |
+| `GET /api/status` | Current outage state and WAN degradation detail |
+| `GET /api/wanip?limit` | Whether WAN IP tracking is on, and recent changes (default 50) |
+| `GET /api/export?type&format&start&end` | Download `ping`, `dns`, `speedtest` or `outages` as `csv` or `json` |
+| `GET /api/config` | Current config (secrets masked) |
+| `PATCH /api/config` | Update config; 400 with the validation errors if invalid |
+| `POST /api/config/reset` | Reset config to defaults |
+| `POST /api/alerts/test` | Send a test alert to every configured sink |
+| `GET /api/health` | Liveness, version and commit |
+| `GET /api/metrics` | Prometheus text format |
 
-### Speedtest (`/speedtest`)
-- Speed history charts (download/upload)
-- Manual speedtest trigger
-- Individual test results with timestamps
+`/api/metrics` includes `outpost_build_info{version,revision}` (the same values
+as `/api/health`) and the WAN degradation series:
+`outpost_wan_degradation_state{state}` (1 for the current state, 0 for the
+others), `outpost_wan_window_loss_ratio`, `outpost_wan_window_covered_targets`,
+`outpost_wan_window_seconds`, `outpost_wan_loss_threshold_ratio`, and per ping
+target `outpost_ping_window_loss_ratio{target,name}` and
+`outpost_ping_window_coverage_ratio{target,name}`. Loss ratios are omitted when
+there is no data.
 
-### DNS (`/dns`)
-- Per-server health cards
-- Query response times
-- Recent query history
+## Data
 
-### Outages (`/outages`)
-- Active outage alerts
-- Historical outage timeline
-- Uptime percentage
-- Total downtime statistics
+Everything is in `/data/outpost.db` (SQLite, WAL mode): `ping_results`,
+`speedtest_results`, `dns_results`, `outages` and `wan_ip_changes`. Retention
+runs daily at 03:00.
 
-### Settings (`/settings`)
-- Configure monitor intervals
-- Add/remove ping targets
-- Add/remove DNS servers
-- Set data retention period
+Backup and restore:
 
-## API Endpoints
-
-### Metrics
-- `GET /api/ping` - Get ping results
-- `GET /api/ping/latest` - Latest ping per target
-- `GET /api/speedtest` - Get speedtest results
-- `GET /api/speedtest/latest` - Latest speedtest
-- `GET /api/dns` - Get DNS query results
-- `GET /api/dns/latest` - Latest DNS per server
-- `GET /api/outages` - Get outage records
-- `GET /api/stats?period=24h` - Aggregated statistics
-
-### Actions
-- `POST /api/speedtest/run` - Trigger manual speedtest
-- `GET /api/speedtest/run/:id` - Check speedtest job status
-- `GET /api/status` - Current outage status, plus `degradation` (state, reason, window loss and per-target coverage)
-
-### Configuration
-- `GET /api/config` - Get current configuration
-- `PATCH /api/config` - Update configuration
-- `POST /api/config/reset` - Reset to defaults
-
-### Health
-- `GET /api/health` - Health check endpoint
-
-### Prometheus
-- `GET /api/metrics` - Prometheus text format. WAN degradation series:
-  `outpost_wan_degradation_state{state}` (1 for the current state, 0 for the
-  others), `outpost_wan_window_loss_ratio`, `outpost_wan_window_covered_targets`,
-  `outpost_wan_window_seconds`, `outpost_wan_loss_threshold_ratio`, and per
-  configured ping target `outpost_ping_window_loss_ratio{target,name}` and
-  `outpost_ping_window_coverage_ratio{target,name}`. Loss ratios are omitted
-  when there is no data.
-
-## Data Storage
-
-All data is stored in a single SQLite database at `/data/outpost.db`.
-
-### Tables
-- `ping_results` - Latency measurements and ICMP packets sent/received per check
-- `speedtest_results` - Speed test results
-- `dns_results` - DNS query results
-- `outages` - Outage records
-
-### Backup
-
-To backup your data:
 ```bash
 docker cp outpost:/data/outpost.db ./backup.db
-```
-
-To restore:
-```bash
-docker cp ./backup.db outpost:/data/outpost.db
-docker compose restart
+docker cp ./backup.db outpost:/data/outpost.db && docker compose restart
 ```
 
 ## Development
 
-### Prerequisites
-- Node.js 22+
-- npm
-
-### Local Development
+Requires Node.js 22.
 
 ```bash
-# Install dependencies
-npm install
-
-# Run backend and frontend in development mode
-npm run dev
-
-# Backend will run on http://localhost:3000
-# Frontend will run on http://localhost:3001
+npm ci
+npm run dev     # one process on http://localhost:3000: API, pages and scheduler
+npm run lint
+npm test
+npm run build && npm start
 ```
 
-### Build
-
-```bash
-# Build frontend for production
-npm run build
-
-# Start production server
-npm start
-```
-
-## Architecture
-
-### Backend
-- **Runtime**: Node.js 22
-- **Framework**: Fastify
-- **Database**: better-sqlite3
-- **Scheduler**: node-cron
-- **Monitoring**: ping, Ookla speedtest CLI (with speedtest-cli fallback), native DNS
-
-### Frontend
-- **Framework**: Next.js 14+ with App Router
-- **UI**: React 19
-- **Styling**: Tailwind CSS
-- **Charts**: Chart.js with react-chartjs-2
+Outpost is a Next.js 15 app (App Router, React 19, Tailwind, Chart.js) served
+by a small Node `http` server in `server.js`, which also starts the monitoring
+scheduler. Monitors, storage and config are plain JavaScript in `src/`.
 
 ## Troubleshooting
 
-### Container keeps restarting
-```bash
-docker compose logs outpost
-```
-Check for errors in the logs. Common issues:
-- Port already in use
-- Insufficient permissions for ICMP ping
-- Data directory permissions
+**Container keeps restarting.** Check `docker compose logs outpost`. Common
+causes: the port is in use, the container lacks `NET_RAW` (ping fails), or
+`/data` is not writable.
 
-### Speedtest not working
-Speedtest requires:
-- Working internet connection
-- NET_RAW capability (automatic with host network mode)
-- The Ookla `speedtest` CLI or the Python `speedtest-cli` package installed
-
-The Ookla CLI (bundled in the Docker image) streams live progress, so manual
-runs from the dashboard show the current speed while the test is running. If
-only the Python `speedtest-cli` is available, tests still work but results
-only appear once the test completes.
-
-Note: scheduled speedtests run at a random minute offset past the hour, not at
-:00 exactly. Speedtest.net rate-limits the server-list endpoint at the top of
-the hour (when every cron-scheduled client in the world fires at once), which
-makes tests scheduled at :00 fail with "Unable to connect to servers to test
-latency". Failed runs are retried up to 3 times with backoff, and the failure
+**Speedtest not working.** The image bundles the Ookla `speedtest` CLI, which
+streams live progress. If it is missing, the Python `speedtest-cli` is used and
+results only appear when the test finishes. Scheduled speedtests run at a
+random minute past the hour, because Speedtest.net rate-limits its server list
+at :00. Failed runs are retried up to 3 times with backoff, and the failure
 reason is stored with each result.
 
-### No data showing up
-Wait a few minutes for the monitors to run their first checks. Default intervals:
-- Ping: Every 60 seconds
-- DNS: Every 5 minutes
-- Speedtest: Every 1 hour
+**No data yet.** Ping and DNS run at startup and the first speedtest 30
+seconds later. After that, by default, ping runs every 60 seconds, DNS every 5
+minutes and speedtest every hour.
 
 ## License
 

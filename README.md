@@ -53,7 +53,7 @@ file on every load and are never written to it.
 
 | Variable | Default | Description |
 |---|---|---|
-| `OUTPOST_PORT` | `3000` | Server port. `PORT` is used only if this is unset |
+| `OUTPOST_PORT` | `3000` | Server port. `PORT` is used only if this is unset or empty |
 | `OUTPOST_DATA_DIR` | `/data` in the image, `./data` otherwise | SQLite database and `config.json` |
 | `OUTPOST_PING_INTERVAL` | `60` | Ping interval, seconds (30–900) |
 | `OUTPOST_SPEEDTEST_INTERVAL` | `1` | Speedtest interval, hours (1–24) |

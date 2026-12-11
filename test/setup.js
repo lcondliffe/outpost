@@ -5,5 +5,20 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-process.env.OUTPOST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'outpost-test-'));
-process.on('exit', () => fs.rmSync(process.env.OUTPOST_DATA_DIR, { recursive: true, force: true }));
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'outpost-test-'));
+process.env.OUTPOST_DATA_DIR = dataDir;
+process.on('exit', () => fs.rmSync(dataDir, { recursive: true, force: true }));
+
+const configPath = path.join(dataDir, 'config.json');
+
+// Seeds config.json as an existing install would have it. Call it, and set
+// any env overrides, before requiring src/config.
+function writeConfig(config) {
+  fs.writeFileSync(configPath, JSON.stringify(config));
+}
+
+function readSavedConfig() {
+  return JSON.parse(fs.readFileSync(configPath, 'utf8'));
+}
+
+module.exports = { dataDir, configPath, writeConfig, readSavedConfig };

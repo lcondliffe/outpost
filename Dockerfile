@@ -73,10 +73,10 @@ USER outpost
 
 EXPOSE 3000
 
-ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 
+# Same precedence as src/port.js.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD wget -qO- "http://127.0.0.1:${PORT}/api/health" > /dev/null || exit 1
+  CMD wget -qO- "http://127.0.0.1:${OUTPOST_PORT:-${PORT:-3000}}/api/health" > /dev/null || exit 1
 
 CMD ["node", "server.js"]

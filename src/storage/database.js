@@ -152,13 +152,6 @@ function getDb() {
     ORDER BY timestamp DESC
   `);
 
-  stmts.getLatestPingByTarget = dbInstance.prepare(`
-    SELECT * FROM ping_results
-    WHERE target = ?
-    ORDER BY timestamp DESC
-    LIMIT 1
-  `);
-
   stmts.getLatestPings = dbInstance.prepare(`
     SELECT p1.* FROM ping_results p1
     INNER JOIN (
@@ -240,8 +233,8 @@ function getDb() {
 
   // Outages
   stmts.insertOutage = dbInstance.prepare(`
-    INSERT INTO outages (start_time, end_time, duration_seconds, affected_services, notes)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO outages (start_time, end_time, duration_seconds, affected_services)
+    VALUES (?, ?, ?, ?)
   `);
 
   stmts.updateOutage = dbInstance.prepare(`
@@ -385,10 +378,6 @@ module.exports = {
     if (bucket > 0) return stmts.getPingBuckets.all({ start, end, bucket, target });
     return stmts.getPingResultsByTarget.all(start, end, target);
   },
-  getLatestPingByTarget: (target) => {
-    getDb();
-    return stmts.getLatestPingByTarget.get(target);
-  },
   getLatestPings: () => {
     getDb();
     return stmts.getLatestPings.all();
@@ -444,7 +433,7 @@ module.exports = {
     getDb();
     const result = stmts.insertOutage.run(
       data.startTime, data.endTime || null,
-      data.durationSeconds || null, JSON.stringify(data.affectedServices || []), data.notes || null
+      data.durationSeconds || null, JSON.stringify(data.affectedServices || [])
     );
     return result.lastInsertRowid;
   },

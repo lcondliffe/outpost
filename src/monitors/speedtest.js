@@ -380,10 +380,7 @@ function getJobStatus(jobId) {
 
 module.exports = {
   listServers,
-  runSpeedtestCli,
-  runSpeedtestCliWithRetry,
   runSpeedtestMonitor,
   triggerSpeedtest,
   getJobStatus,
-  isRunning: () => state.isRunning,
 };

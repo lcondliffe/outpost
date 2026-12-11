@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import packageJson from '@/package.json';
 import db from '@/src/storage/database';
 import { getDegradationStatus, degradationMetrics } from '@/src/monitors/degradation';
 
@@ -192,8 +191,9 @@ function buildMetricsResponse() {
   lines.push('# TYPE outpost_build_info gauge');
   lines.push(
     metricLine('outpost_build_info', 1, {
-      version: packageJson.version,
-      revision: process.env.OUTPOST_REVISION || 'unknown',
+      // Same build values /api/health reports, baked in by next.config.js.
+      version: process.env.APP_VERSION || 'dev',
+      revision: process.env.GIT_SHA || 'unknown',
     })
   );
 

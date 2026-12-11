@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { QUERIES, FORMATS, exportChunks } from '@/src/export';
+import { parseRange } from '@/src/api-params';
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const type = searchParams.get('type') || '';
   const format = searchParams.get('format') || 'csv';
-  const now = Date.now();
-  const start = parseInt(searchParams.get('start') || String(now - 24 * 60 * 60 * 1000), 10);
-  const end = parseInt(searchParams.get('end') || String(now), 10);
+  const range = parseRange(searchParams);
 
   if (!Object.hasOwn(QUERIES, type)) {
     return NextResponse.json({ error: `type must be one of: ${Object.keys(QUERIES).join(', ')}` }, { status: 400 });
@@ -15,9 +14,10 @@ export async function GET(request: NextRequest) {
   if (!FORMATS.includes(format)) {
     return NextResponse.json({ error: `format must be one of: ${FORMATS.join(', ')}` }, { status: 400 });
   }
-  if (!Number.isFinite(start) || !Number.isFinite(end)) {
-    return NextResponse.json({ error: 'start and end must be unix millisecond timestamps' }, { status: 400 });
+  if (range.error !== undefined) {
+    return NextResponse.json({ error: range.error }, { status: 400 });
   }
+  const { start, end } = range;
 
   let chunks: Generator<string>;
   try {

@@ -1,10 +1,6 @@
+require('./setup');
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-
-process.env.OUTPOST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'outpost-test-'));
 const db = require('../src/storage/database');
 
 test('ping/dns results bucket in SQL, keeping spikes and success fraction', () => {

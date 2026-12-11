@@ -1,10 +1,7 @@
+require('./setup');
 const { test } = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 
-process.env.OUTPOST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'outpost-wanip-'));
 process.env.OUTPOST_WAN_IP_ENABLED = 'true';
 
 const db = require('../src/storage/database');

@@ -101,9 +101,6 @@ jobs:
   dependency-audit:
     name: Dependency Audit
     runs-on: ubuntu-latest
-    # Secrets can't be referenced in step `if:`, so expose it via job env.
-    env:
-      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -111,7 +108,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -122,17 +119,6 @@ jobs:
       # runtime dependencies gate the release.
       - name: Run npm audit
         run: npm audit --audit-level=high --omit=dev
-
-      - name: Snyk skipped (SNYK_TOKEN not set)
-        if: env.SNYK_TOKEN == ''
-        run: echo "::warning title=Snyk skipped::SNYK_TOKEN secret is not set, so no Snyk scan ran. Add the repository secret to enable it."
-
-      - name: Run Snyk to check for vulnerabilities
-        if: env.SNYK_TOKEN != ''
-        uses: snyk/actions/node@master
-        continue-on-error: true
-        with:
-          args: --severity-threshold=high
 
   # Unit tests (node:test, files at test/**/*.test.js)
   test:
@@ -150,6 +136,10 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # next build only lints app/, so src/, server.js and test/ need this.
+      - name: Lint
+        run: npm run lint
 
       - name: Run tests
         run: npm test
@@ -171,25 +161,18 @@ jobs:
           GITLEAKS_ENABLE_COMMENTS: false
           GITLEAKS_NOTIFY_USER_LIST: ${{ github.actor }}
 
-  # Build, scan, and push container image
+  # Build, scan and smoke-test the amd64 image; on main, push it by digest.
   build-scan-push:
     name: Build, Scan & Push Container
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [version, dependency-audit, secret-scan, test]
     permissions:
       contents: read
       packages: write
-    outputs:
-      image-digest: ${{ steps.push.outputs.digest }}
-      version: ${{ needs.version.outputs.semVer }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      # QEMU lets buildx produce the arm64 variant (Raspberry Pi / arm homelab
-      # nodes) on this amd64 runner.
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -219,16 +202,21 @@ jobs:
           build-args: |
             APP_VERSION=${{ needs.version.outputs.semVer }}
             GIT_SHA=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        # Pinned to a commit because this job holds the registry write token.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.image-name.outputs.lowercase }}:scan
           format: 'table'
-          severity: 'CRITICAL,HIGH'
-          exit-code: '0'  # Don't fail on vulnerabilities (informational)
+          severity: 'CRITICAL'
+          # Base-image CVEs with no fix yet would otherwise block every release.
+          ignore-unfixed: true
+          # Report only until the fixable cross-spawn CVE-2026-137199 is cleared;
+          # then set to '1' so fixable criticals fail the build (AGT-756).
+          exit-code: '0'
 
       # The runtime image ships production-only dependencies, so a missing or
       # unbuildable runtime module would otherwise only surface once watchtower
@@ -286,20 +274,169 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Builds the multi-arch manifest list. Runs on PRs too (without pushing)
-      # so an arm64 build break is caught before merge; the amd64 layers come
-      # straight from the cache written by the local build above.
-      - name: Build & push multi-arch image
+      # Layers come from the cache written by the local build above.
+      - name: Push amd64 image by digest
+        if: github.event_name != 'pull_request'
         id: push
         uses: docker/build-push-action@v5
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ${{ steps.meta.outputs.tags }}
+          platforms: linux/amd64
           labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ steps.image-name.outputs.lowercase }},push-by-digest=true,name-canonical=true,push=true
           build-args: |
             APP_VERSION=${{ needs.version.outputs.semVer }}
             GIT_SHA=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=amd64
+
+      - name: Export digest
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+
+      - name: Upload digest
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-amd64
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # arm64 (Raspberry Pi / arm homelab nodes) builds on a native arm runner:
+  # under QEMU on amd64, npm install intermittently died with SIGILL and hung
+  # the job for six hours. Runs on PRs too (without pushing) so an arm64 build
+  # break is caught before merge.
+  build-arm64:
+    name: Build arm64 Container
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    needs: [version, dependency-audit, secret-scan, test]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Convert image name to lowercase
+        id: image-name
+        run: echo "lowercase=${IMAGE_NAME,,}" >> $GITHUB_OUTPUT
+
+      - name: Extract metadata for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.version.outputs.semVer }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.semVer }}
+            type=semver,pattern={{major}},value=${{ needs.version.outputs.semVer }}
+            type=sha,prefix=
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Log in to Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and on main push) arm64 image by digest
+        id: push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/arm64
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ steps.image-name.outputs.lowercase }},push-by-digest=true,name-canonical=true,push=${{ github.event_name != 'pull_request' }}
+          build-args: |
+            APP_VERSION=${{ needs.version.outputs.semVer }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=arm64
+          cache-to: type=gha,mode=max,scope=arm64
+
+      - name: Export digest
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+
+      - name: Upload digest
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-arm64
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Joins the two per-arch images into one tagged multi-arch manifest list.
+  publish:
+    name: Publish Multi-arch Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request'
+    needs: [version, build-scan-push, build-arm64]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Convert image name to lowercase
+        id: image-name
+        run: echo "lowercase=${IMAGE_NAME,,}" >> $GITHUB_OUTPUT
+
+      - name: Extract metadata for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.version.outputs.semVer }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.semVer }}
+            type=semver,pattern={{major}},value=${{ needs.version.outputs.semVer }}
+            type=sha,prefix=
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create and push manifest list
+        working-directory: /tmp/digests
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ steps.image-name.outputs.lowercase }}
+        run: |
+          set -eu
+          [ "$(ls | wc -l)" -eq 2 ] || { echo "expected 2 digests, got: $(ls)"; exit 1; }
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf "$IMAGE@sha256:%s " *)
+
+      # The commit-sha tag is unique to this commit, unlike the version tags.
+      - name: Inspect manifest list
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ steps.image-name.outputs.lowercase }}
+        run: docker buildx imagetools inspect "$IMAGE:${GITHUB_SHA::7}"

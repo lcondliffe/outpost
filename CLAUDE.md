@@ -17,9 +17,11 @@ npm run build     # next build (also type-checks)
 ```
 
 CI (`.github/workflows/ci.yml`) runs lint and tests, `npm audit` on runtime
-dependencies, Gitleaks, then builds the image, scans it with Trivy, smoke-tests
-it and builds amd64 + arm64. Pushes to `main` publish to ghcr.io; production is
-pinned by image digest elsewhere, so merging does not deploy.
+dependencies, Gitleaks, then builds the amd64 image, scans it with Trivy and
+smoke-tests it, and builds arm64 on a native arm runner (not QEMU, where npm
+hung). On `main` a publish job joins both into one tagged manifest list on
+ghcr.io; production is pinned by image digest elsewhere, so merging does not
+deploy.
 
 ## Two copies of `src/` in one process
 

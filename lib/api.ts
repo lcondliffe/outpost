@@ -1,7 +1,5 @@
-const API_BASE = '';  // Same origin, no need for full URL
-
 async function fetchApi<T>(endpoint: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${endpoint}`, {
+  const res = await fetch(endpoint, {
     cache: 'no-store',
   });
   if (!res.ok) {
@@ -53,7 +51,6 @@ export interface Outage {
   end_time: number | null;
   duration_seconds: number | null;
   affected_services: string[];
-  notes: string | null;
 }
 
 export interface Stats {
@@ -229,9 +226,6 @@ export interface Config {
     uploadMbps: number;
     thresholdPercent: number;
   };
-  server: {
-    port: number;
-  };
 }
 
 export const api = {
@@ -294,7 +288,7 @@ export const api = {
     fetchApi<{ servers: SpeedtestServer[] }>('/api/speedtest/servers'),
 
   // Config
-  getConfig: () => fetchApi<{ config: Config; constraints: object }>('/api/config'),
+  getConfig: () => fetchApi<{ config: Config }>('/api/config'),
   updateConfig: (config: Partial<Config>) =>
     fetch(`/api/config`, {
       method: 'PATCH',
@@ -311,9 +305,6 @@ export const api = {
       error?: string;
       results?: Array<{ sink: string; ok: boolean; error?: string }>;
     }>,
-
-  // Health
-  getHealth: () => fetchApi<{ status: string; version: string; uptime: number }>('/api/health'),
 };
 
 export function getPeriodMs(period: string): number {

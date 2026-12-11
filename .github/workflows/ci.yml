@@ -390,9 +390,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    outputs:
-      image-digest: ${{ steps.inspect.outputs.digest }}
-      version: ${{ needs.version.outputs.semVer }}
     steps:
       - name: Download digests
         uses: actions/download-artifact@v4
@@ -438,11 +435,8 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf "$IMAGE@sha256:%s " *)
 
+      # The commit-sha tag is unique to this commit, unlike the version tags.
       - name: Inspect manifest list
-        id: inspect
         env:
           IMAGE: ${{ env.REGISTRY }}/${{ steps.image-name.outputs.lowercase }}
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          docker buildx imagetools inspect "$IMAGE:$VERSION"
-          echo "digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)" >> $GITHUB_OUTPUT
+        run: docker buildx imagetools inspect "$IMAGE:${GITHUB_SHA::7}"

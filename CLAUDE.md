@@ -56,7 +56,6 @@ outpost/
 ├── server.js               # Application entry point (HTTP server + scheduler)
 ├── Dockerfile              # Multi-stage production Docker build
 ├── docker-compose.yml      # Docker Compose deployment config
-├── docker-compose.bridge.yml  # Alternative bridge network config
 ├── .github/workflows/ci.yml   # CI/CD pipeline
 ├── GitVersion.yml          # Semantic versioning config
 ├── next.config.js          # Next.js config (standalone output)
@@ -144,7 +143,7 @@ SQLite with five main tables: `ping_results`, `speedtest_results`, `dns_results`
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` / `OUTPOST_PORT` | `3000` | Server port |
+| `OUTPOST_PORT` | `3000` | Server port (`PORT` is used only if `OUTPOST_PORT` is unset) |
 | `NODE_ENV` | `development` | Environment mode |
 | `OUTPOST_DATA_DIR` | `./data` | Data directory for SQLite DB and config |
 | `OUTPOST_PING_INTERVAL` | `60` | Ping frequency in seconds (30–900) |
@@ -164,9 +163,9 @@ GitHub Actions pipeline (`.github/workflows/ci.yml`) triggers on pushes to `main
 
 **Jobs:**
 1. **version** — Determines semantic version via GitVersion or tag parsing
-2. **dependency-audit** — `npm audit` + Snyk vulnerability scan
+2. **dependency-audit** — `npm audit` on runtime dependencies (fails on high)
 3. **secret-scan** — Gitleaks secret detection
-4. **build-scan-push** — Docker build, Trivy image scan + smoke test (amd64), multi-arch (amd64 + arm64) build pushed to ghcr.io (push skipped on PRs)
+4. **build-scan-push** — Docker build, Trivy image scan (fixable CRITICAL, report only for now) + smoke test (amd64), multi-arch (amd64 + arm64) build pushed to ghcr.io (push skipped on PRs)
 
 ## Docker
 

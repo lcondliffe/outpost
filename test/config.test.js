@@ -24,14 +24,42 @@ test('validateConfig rejects out-of-range values', () => {
     retention: { days: 6 },
   });
   assert.deepStrictEqual(errors, [
-    'Ping interval must be between 30 and 900 seconds',
+    'Ping interval (seconds) must be an integer between 30 and 900',
     'Maximum 10 ping targets allowed',
-    'Ping packet count must be between 1 and 10',
-    'Speedtest interval must be between 1 and 24 hours',
-    'DNS interval must be between 60 and 1800 seconds',
+    'Ping packet count must be an integer between 1 and 10',
+    'Speedtest interval (hours) must be an integer between 1 and 24',
+    'DNS interval (seconds) must be an integer between 60 and 1800',
     'Maximum 5 DNS servers allowed',
-    'Retention must be between 7 and 365 days',
+    'Retention (days) must be an integer between 7 and 365',
   ]);
+});
+
+test('validateConfig rejects non-numeric and fractional values that are in range', () => {
+  assert.deepStrictEqual(validateConfig({
+    monitors: {
+      ping: { intervalSeconds: 'abc', packetCount: 2.5 },
+      speedtest: { intervalHours: '2' },
+      dns: { intervalSeconds: 90.5 },
+    },
+    retention: { days: '30' },
+    alerts: { cooldownMinutes: '5', degradedChecks: 1.5, latencyThresholdMs: '100' },
+  }), [
+    'Ping interval (seconds) must be an integer between 30 and 900',
+    'Ping packet count must be an integer between 1 and 10',
+    'Speedtest interval (hours) must be an integer between 1 and 24',
+    'DNS interval (seconds) must be an integer between 60 and 1800',
+    'Retention (days) must be an integer between 7 and 365',
+    'Alert cooldownMinutes must be an integer between 1 and 1440',
+    'Alert degradedChecks must be an integer between 1 and 60',
+    'Alert latencyThresholdMs must be 0 (off) or a positive number',
+  ]);
+});
+
+test('validateConfig rejects non-boolean enabled flags', () => {
+  assert.deepStrictEqual(
+    validateConfig({ monitors: { ping: { enabled: 'yes' }, wanIp: { enabled: 1 } } }),
+    ['Monitor ping enabled must be true or false', 'Monitor wanIp enabled must be true or false'],
+  );
 });
 
 test('validateConfig rejects invalid ping targets and DNS server addresses', () => {
@@ -60,6 +88,6 @@ test('updateConfig deep-merges partial config and persists it', () => {
 });
 
 test('updateConfig throws and does not persist invalid config', () => {
-  assert.throws(() => updateConfig({ retention: { days: 1 } }), /Retention must be between/);
+  assert.throws(() => updateConfig({ retention: { days: 1 } }), /Retention \(days\) must be an integer between/);
   assert.notStrictEqual(require('../src/config').reloadConfig().retention.days, 1);
 });

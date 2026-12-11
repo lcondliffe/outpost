@@ -167,9 +167,6 @@ module.exports = {
   startScheduler,
   stopAllTasks,
   restartScheduler,
-  runPingAndCheckOutage,
-  runDnsAndCheckOutage,
-  runSpeedtest,
   every,
   msUntilMinute,
 };

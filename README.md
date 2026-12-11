@@ -359,7 +359,3 @@ Wait a few minutes for the monitors to run their first checks. Default intervals
 ## License
 
 MIT License
-
-## Version
-
-1.0.0

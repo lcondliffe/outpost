@@ -143,7 +143,7 @@ SQLite with five main tables: `ping_results`, `speedtest_results`, `dns_results`
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` / `OUTPOST_PORT` | `3000` | Server port |
+| `OUTPOST_PORT` | `3000` | Server port (`PORT` is used only if `OUTPOST_PORT` is unset) |
 | `NODE_ENV` | `development` | Environment mode |
 | `OUTPOST_DATA_DIR` | `./data` | Data directory for SQLite DB and config |
 | `OUTPOST_PING_INTERVAL` | `60` | Ping frequency in seconds (30–900) |

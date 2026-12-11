@@ -1,19 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import db from '@/src/storage/database';
+import { parseRange, parseBucket } from '@/src/api-params';
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
-  const now = Date.now();
-  const defaultStart = now - 24 * 60 * 60 * 1000;
-
-  const start = parseInt(searchParams.get('start') || String(defaultStart), 10);
-  const end = parseInt(searchParams.get('end') || String(now), 10);
+  const range = parseRange(searchParams);
+  if (range.error !== undefined) {
+    return NextResponse.json({ error: range.error }, { status: 400 });
+  }
+  const { start, end } = range;
   const target = searchParams.get('target');
-  // Explicit ?bucket=<ms> (0 = raw) overrides the range-based default.
-  const bucketParam = searchParams.get('bucket');
-  const bucket = bucketParam && /^\d+$/.test(bucketParam)
-    ? parseInt(bucketParam, 10)
-    : db.pickBucketMs(start, end);
+  const parsedBucket = parseBucket(searchParams, db.pickBucketMs(start, end));
+  if (parsedBucket.error !== undefined) {
+    return NextResponse.json({ error: parsedBucket.error }, { status: 400 });
+  }
+  const { bucket } = parsedBucket;
 
   try {
     const results = target

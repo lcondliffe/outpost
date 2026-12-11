@@ -1,13 +1,13 @@
 FROM node:22-alpine AS base
 
-# Install dependencies for building native modules and network tools
-RUN apk add --no-cache python3 make g++ iputils speedtest-cli
+# Toolchain for building native modules (better-sqlite3)
+RUN apk add --no-cache python3 make g++
 
 # Install dependencies
 FROM base AS deps
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 # Install production-only dependencies (no devDependencies), for the runtime image.
 # Uses `base` (not a slim node image) because better-sqlite3 is a production
@@ -34,17 +34,21 @@ WORKDIR /app
 # Install runtime dependencies (speedtest-cli kept as fallback engine)
 RUN apk add --no-cache iputils speedtest-cli
 
-# Install Ookla speedtest CLI (static musl build) for live progress output
+# Install Ookla speedtest CLI (static musl build) for live progress output.
+# The checksums are for OOKLA_SPEEDTEST_VERSION: update them together. An
+# unknown architecture fails the build rather than shipping a binary that
+# cannot run and silently falls back to the Python CLI.
 ARG OOKLA_SPEEDTEST_VERSION=1.2.0
 RUN ARCH="$(apk --print-arch)" && \
     case "$ARCH" in \
-      x86_64) ST_ARCH=x86_64 ;; \
-      aarch64) ST_ARCH=aarch64 ;; \
-      armv7) ST_ARCH=armhf ;; \
-      *) ST_ARCH=x86_64 ;; \
+      x86_64) ST_ARCH=x86_64; ST_SHA256=5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7 ;; \
+      aarch64) ST_ARCH=aarch64; ST_SHA256=3953d231da3783e2bf8904b6dd72767c5c6e533e163d3742fd0437affa431bd3 ;; \
+      armv7) ST_ARCH=armhf; ST_SHA256=e45fcdebbd8a185553535533dd032d6b10bc8c64eee4139b1147b9c09835d08d ;; \
+      *) echo "Unsupported architecture for the Ookla CLI: $ARCH" >&2; exit 1 ;; \
     esac && \
     wget -qO /tmp/ookla-speedtest.tgz \
       "https://install.speedtest.net/app/cli/ookla-speedtest-${OOKLA_SPEEDTEST_VERSION}-linux-${ST_ARCH}.tgz" && \
+    echo "${ST_SHA256}  /tmp/ookla-speedtest.tgz" | sha256sum -c - && \
     tar -xzf /tmp/ookla-speedtest.tgz -C /usr/local/bin speedtest && \
     rm /tmp/ookla-speedtest.tgz
 
